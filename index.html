@@ -148,7 +148,12 @@ h4.section{margin:6px 0 10px;font-size:14px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1f27;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
 .toast.show{opacity:1}
 .notice{background:#fffaeb;border:1px solid #fedf89;color:#93370d;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:14px;display:none}
-.members-edit .mrow{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;margin-bottom:8px;align-items:center}
+.members-edit .mrow{display:grid;grid-template-columns:1fr 1.2fr 1.5fr auto;gap:8px;margin-bottom:8px;align-items:center}
+.members-edit .mrow input{border:1px solid #d0d5dd;border-radius:8px;padding:7px 9px;min-width:0}
+.recap-preview{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;max-height:46vh;overflow:auto;padding:14px;background:#fff}
+.f.recap-opts{flex-direction:row;gap:20px;flex-wrap:wrap;font-size:13px}
+.f.recap-opts input{width:auto;margin:0;padding:0}
+.recap-opts label{display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink);cursor:pointer}
 .savestate{font-size:12px;color:var(--muted)}
 .savestate.ok{color:var(--done)}
 .savestate.err{color:var(--blocked)}
@@ -169,6 +174,7 @@ h4.section{margin:6px 0 10px;font-size:14px}
     <div class="spacer"></div>
     <span class="sync"><span class="dot" id="syncDot"></span><span id="syncLbl">Connexion…</span></span>
     <button class="btn" id="importBtn" title="Importer les actions d'un fichier Excel au même format">⬆ Importer Excel</button>
+    <button class="btn" id="mailBtn" title="Envoyer à l'équipe le récapitulatif des actions en cours">✉ Récap par mail</button>
     <button class="btn" id="exportBtn">⬇ Exporter Excel</button>
     <button class="btn" id="teamBtn">⚙ Équipe</button>
     <span class="sync" id="userLbl"></span>
@@ -220,11 +226,35 @@ h4.section{margin:6px 0 10px;font-size:14px}
   <form class="modal" id="tForm" style="max-width:560px">
     <header><h3>Membres de l'équipe</h3><button type="button" class="x" data-close>×</button></header>
     <div class="body" style="display:block">
-      <p class="hint" style="margin-top:0;color:var(--muted);font-size:12.5px">Prénom affiché dans les onglets, et nom complet affiché en en-tête de la liste. Les modifications sont enregistrées automatiquement.</p>
+      <p class="hint" style="margin-top:0;color:var(--muted);font-size:12.5px">Prénom affiché dans les onglets, nom complet affiché en en-tête de la liste, et adresse e-mail utilisée pour le récapitulatif. Les modifications sont enregistrées automatiquement.</p>
       <div class="members-edit" id="tRows"></div>
       <button type="button" class="btn small" id="tAdd">+ Ajouter un membre</button>
     </div>
     <footer><span class="savestate" id="tState"></span><span class="spacer"></span><button class="btn primary" type="submit">Fermer</button></footer>
+  </form>
+</div>
+
+<!-- Modal récap mail -->
+<div class="backdrop" id="rBack">
+  <form class="modal" id="rForm" style="max-width:820px" autocomplete="off">
+    <header><h3>✉ Récapitulatif des actions en cours</h3><button type="button" class="x" data-close>×</button></header>
+    <div class="body">
+      <div class="f full"><label for="rTo">Destinataires</label><input id="rTo" placeholder="prenom.nom@exemple.fr, …">
+        <span class="hint" id="rToHint"></span></div>
+      <div class="f full"><label for="rSubj">Objet</label><input id="rSubj" maxlength="200"></div>
+      <div class="f full recap-opts">
+        <label><input type="checkbox" id="rTodo" checked> Inclure les actions « À faire »</label>
+        <label><input type="checkbox" id="rLateOnly"> Seulement les actions en retard</label>
+      </div>
+      <div class="f full"><label>Aperçu du mail</label><div class="recap-preview" id="rPrev"></div></div>
+    </div>
+    <footer>
+      <span class="savestate" id="rState"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="rCopy" title="Copie le récap mis en forme, à coller dans Outlook ou Gmail">⧉ Copier le récap</button>
+      <button type="button" class="btn" id="rMailto" title="Ouvre un nouveau mail dans votre messagerie habituelle">✉ Ouvrir dans ma messagerie</button>
+      <button type="submit" class="btn primary" id="rSend" hidden>Envoyer maintenant</button>
+    </footer>
   </form>
 </div>
 
@@ -271,6 +301,10 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "966059304853",
   appId: "1:966059304853:web:cdb28ba41959c32a4ab89c"
 };
+/* Envoi direct des mails (facultatif) : installez l'extension Firebase « Trigger Email from Firestore »,
+   puis indiquez ci-dessous le nom de la collection qu'elle surveille (par défaut "mail").
+   Laissez vide pour n'utiliser que « Copier » et « Ouvrir dans ma messagerie ». */
+const MAIL_COLLECTION = "";
 /* ========================================================================== */
 const DEFAULT_MEMBERS = [
   {id:"yannick", nom:"Yannick", complet:"Y. HUYGUES DESPOINTES"},
@@ -368,7 +402,7 @@ const Store = {
     }, fail));
     this.unsubs.push(db.doc("config/equipe").onSnapshot(snap=>{
       const d = snap.exists ? snap.data() : null;
-      if(d && Array.isArray(d.membres) && d.membres.length) S.members = d.membres.map(m=>({id:String(m.id),nom:String(m.nom||m.id),complet:String(m.complet||m.nom||m.id)}));
+      if(d && Array.isArray(d.membres) && d.membres.length) S.members = d.membres.map(m=>({id:String(m.id),nom:String(m.nom||m.id),complet:String(m.complet||m.nom||m.id),email:String(m.email||"")}));
       render();
     }, ()=>{}));
   },
@@ -379,6 +413,7 @@ const Store = {
   initFirebase(){
     firebase.initializeApp(FIREBASE_CONFIG);
     const auth=firebase.auth(), fs=firebase.firestore();
+    this.firebase=true; this.currentUser=()=>auth.currentUser;
     setSync(false,"Connexion requise");
     $("#loginBtn").onclick = async ()=>{
       const prov=new firebase.auth.GoogleAuthProvider();
@@ -646,7 +681,7 @@ function goTab(tab){
   else if(wasArch || S.sort.key==="termineeLe") S.sort={key:"num",dir:1};
 }
 document.addEventListener("click", e=>{
-  const t=e.target.closest("[data-tab],[data-goto],[data-kpi],[data-sort],[data-mode],#addBtn,#clearF,tbody tr,.card,#exportBtn,#importBtn,#teamBtn,[data-close]");
+  const t=e.target.closest("[data-tab],[data-goto],[data-kpi],[data-sort],[data-mode],#addBtn,#clearF,tbody tr,.card,#exportBtn,#importBtn,#teamBtn,#mailBtn,[data-close]");
   if(!t) return;
   if(t.dataset.close!==undefined){ closeModal(t.closest(".backdrop")); return; }
   if(t.dataset.tab){ goTab(t.dataset.tab); render(); return; }
@@ -662,6 +697,7 @@ document.addEventListener("click", e=>{
   if(t.id==="exportBtn"){ exportXlsx(); return; }
   if(t.id==="importBtn"){ if(!S.canWrite){ toast("Accès en lecture seule."); return; } $("#fileIn").click(); return; }
   if(t.id==="teamBtn"){ openTeam(); return; }
+  if(t.id==="mailBtn"){ openRecap(); return; }
   if(t.matches("tbody tr, .card")){ const a=S.actions.find(x=>x._id===t.dataset.id); if(a) openAction(a); }
 });
 document.addEventListener("input", e=>{
@@ -785,7 +821,7 @@ $("#mDel").addEventListener("click", async ()=>{
 });
 
 /* ---------- team modal ---------- */
-function teamRow(m){ return `<div class="mrow" data-mid="${esc(m.id||"")}"><input placeholder="Prénom (onglet)" value="${esc(m.nom||"")}" maxlength="40"><input placeholder="Nom complet (en-tête)" value="${esc(m.complet||"")}" maxlength="80"><button type="button" class="btn small danger" data-rm title="Retirer ce membre">Retirer</button></div>`; }
+function teamRow(m){ return `<div class="mrow" data-mid="${esc(m.id||"")}"><input placeholder="Prénom (onglet)" value="${esc(m.nom||"")}" maxlength="40"><input placeholder="Nom complet (en-tête)" value="${esc(m.complet||"")}" maxlength="80"><input type="email" placeholder="E-mail (récap)" value="${esc(m.email||"")}" maxlength="120"><button type="button" class="btn small danger" data-rm title="Retirer ce membre">Retirer</button></div>`; }
 function setTState(t,cls){ const el=$("#tState"); el.textContent=t; el.className="savestate"+(cls?" "+cls:""); }
 function openTeam(){
   if(!S.canWrite){ toast("Accès en lecture seule."); return; }
@@ -794,10 +830,10 @@ function openTeam(){
 function teamFromRows(){
   const list=[]; const used=new Set();
   for(const r of $("#tRows").querySelectorAll(".mrow")){
-    const [a,b]=r.querySelectorAll("input"); const nom=a.value.trim(); if(!nom) continue;
+    const [a,b,c]=r.querySelectorAll("input"); const nom=a.value.trim(); if(!nom) continue;
     if(!r.dataset.mid) r.dataset.mid="m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     const id=r.dataset.mid; if(used.has(id)) continue; used.add(id);
-    list.push({id, nom, complet:b.value.trim()||nom});
+    list.push({id, nom, complet:b.value.trim()||nom, email:(c&&c.value.trim().toLowerCase())||""});
   }
   return list;
 }
@@ -849,6 +885,141 @@ $("#tRows").addEventListener("click", async e=>{
   }
 });
 $("#tForm").addEventListener("submit", e=>{ e.preventDefault(); $("#tBack").classList.remove("open"); });
+
+/* ---------- Récapitulatif par mail ---------- */
+const EMAIL_RE=/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+function recapData(){
+  const inclTodo=$("#rTodo").checked, lateOnly=$("#rLateOnly").checked;
+  const keep=a=>!isDone(a) && (inclTodo || statut(a)!=="À faire") && (!lateOnly || isLate(a));
+  const ord=(x,y)=>(isLate(y)-isLate(x)) || ((x.echeance||"9999")<(y.echeance||"9999")?-1:(x.echeance||"9999")>(y.echeance||"9999")?1:0) || ((PRIO_RANK[x.priorite]??9)-(PRIO_RANK[y.priorite]??9)) || (x.num-y.num);
+  const groups=S.members.map(m=>({m, items:S.actions.filter(a=>a.membre===m.id && keep(a)).sort(ord)}));
+  const all=groups.flatMap(g=>g.items);
+  return {groups, total:all.length, late:all.filter(isLate).length, blocked:all.filter(a=>statut(a)==="Bloquée").length, inclTodo, lateOnly};
+}
+function recapIntro(d){
+  const what = d.lateOnly ? "actions en retard" : d.inclTodo ? "actions ouvertes (à faire, en cours, bloquées)" : "actions en cours et bloquées";
+  return {what, line:`${d.total} ${what} · ${d.late} en retard · ${d.blocked} bloquée${d.blocked>1?"s":""}`};
+}
+function recapHTML(d){
+  const F="font-family:Arial,Helvetica,sans-serif;", C="#1f4e79";
+  const stc={"À faire":["#f2f4f7","#475467"],"En cours":["#eff6ff","#175cd3"],"Bloquée":["#fef3f2","#b42318"]};
+  const intro=recapIntro(d);
+  let h=`<div style="${F}font-size:14px;color:#1b1f27;line-height:1.45">
+  <p style="margin:0 0 4px">Bonjour à tous,</p>
+  <p style="margin:0 0 14px">Voici le point sur les ${esc(intro.what)} de l'équipe au <b>${fmtDate(todayISO())}</b>.</p>
+  <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 18px"><tr>
+    <td style="${F}background:#e8f0f8;color:${C};padding:8px 14px;border-radius:6px;font-weight:bold">${d.total} action${d.total>1?"s":""}</td><td width="8"></td>
+    <td style="${F}background:#fff4ed;color:#c4320a;padding:8px 14px;border-radius:6px;font-weight:bold">${d.late} en retard</td><td width="8"></td>
+    <td style="${F}background:#fef3f2;color:#b42318;padding:8px 14px;border-radius:6px;font-weight:bold">${d.blocked} bloquée${d.blocked>1?"s":""}</td>
+  </tr></table>`;
+  for(const {m,items} of d.groups){
+    const nl=items.filter(isLate).length;
+    h+=`<h3 style="${F}font-size:15px;color:${C};margin:18px 0 6px;border-bottom:2px solid ${C};padding-bottom:4px">${esc(m.nom)} <span style="font-weight:normal;color:#667085;font-size:12.5px">— ${m.complet&&m.complet!==m.nom?esc(m.complet)+" · ":""}${items.length} action${items.length>1?"s":""}${nl?` · <span style="color:#c4320a;font-weight:bold">${nl} en retard</span>`:""}</span></h3>`;
+    if(!items.length){ h+=`<p style="margin:0 0 6px;color:#667085;font-size:13px">Aucune action ${d.lateOnly?"en retard":"ouverte"}.</p>`; continue; }
+    h+=`<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:13px;${F}">
+      <tr style="background:#f5f6f8;color:#667085;font-size:11.5px;text-align:left">
+        <th style="padding:6px 8px">ID</th><th style="padding:6px 8px">Tâche</th><th style="padding:6px 8px">Projet</th><th style="padding:6px 8px">Priorité</th><th style="padding:6px 8px">Statut</th><th style="padding:6px 8px">Échéance</th><th style="padding:6px 8px;text-align:right">Avanc.</th></tr>`;
+    for(const a of items){
+      const st=statut(a), late=isLate(a), [bg,fg]=stc[st]||["#f2f4f7","#475467"];
+      h+=`<tr style="border-bottom:1px solid #e4e7ec">
+        <td style="padding:6px 8px;color:#667085;white-space:nowrap;font-family:Consolas,monospace;font-size:12px">${code(a.num)}</td>
+        <td style="padding:6px 8px;font-weight:bold">${esc(a.tache)}${a.commentaire?`<div style="font-weight:normal;color:#667085;font-size:12px">${esc(a.commentaire)}</div>`:""}</td>
+        <td style="padding:6px 8px">${esc(a.projet)}</td>
+        <td style="padding:6px 8px;white-space:nowrap">${esc(a.priorite)}</td>
+        <td style="padding:6px 8px;white-space:nowrap"><span style="background:${bg};color:${fg};padding:2px 8px;border-radius:10px;font-size:12px">${st}</span></td>
+        <td style="padding:6px 8px;white-space:nowrap;${late?"color:#c4320a;font-weight:bold":""}">${fmtDate(a.echeance)||"—"}${late?" ⚠ retard":""}</td>
+        <td style="padding:6px 8px;text-align:right;white-space:nowrap">${Number(a.avancement)||0} %</td></tr>`;
+    }
+    h+=`</table>`;
+  }
+  h+=`<p style="margin:20px 0 0;color:#667085;font-size:12px">Récapitulatif généré depuis l'application « Suivi des actions — Team YHD ».</p></div>`;
+  return h;
+}
+function recapText(d){
+  const intro=recapIntro(d);
+  const L=[`Bonjour à tous,`,``,`Voici le point sur les ${intro.what} de l'équipe au ${fmtDate(todayISO())}.`,intro.line,``];
+  for(const {m,items} of d.groups){
+    const nl=items.filter(isLate).length;
+    L.push(`■ ${m.nom}${m.complet&&m.complet!==m.nom?` (${m.complet})`:""} — ${items.length} action${items.length>1?"s":""}${nl?`, ${nl} en retard`:""}`);
+    if(!items.length) L.push(`   Aucune action ${d.lateOnly?"en retard":"ouverte"}.`);
+    for(const a of items){
+      const late=isLate(a);
+      L.push(`   • ${code(a.num)} ${a.tache}${a.projet?` [${a.projet}]`:""} — ${statut(a)} ${Number(a.avancement)||0} %`
+        + (a.echeance?` — échéance ${fmtDate(a.echeance)}${late?" (EN RETARD)":""}`:"") + (a.priorite?` — priorité ${a.priorite}`:""));
+    }
+    L.push("");
+  }
+  return L.join("\n");
+}
+function recipients(){ return $("#rTo").value.split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean); }
+function setRState(t,cls){ const el=$("#rState"); el.textContent=t; el.className="savestate"+(cls?" "+cls:""); }
+function refreshRecap(){
+  const d=recapData(); $("#rPrev").innerHTML=recapHTML(d);
+  const bad=recipients().filter(x=>!EMAIL_RE.test(x));
+  $("#rToHint").innerHTML = bad.length ? `<span class="late">Adresse(s) invalide(s) : ${esc(bad.join(", "))}</span>`
+    : (S.members.some(m=>m.email) ? "Adresses reprises depuis ⚙ Équipe. Vous pouvez en ajouter ou en retirer (séparées par des virgules)."
+       : "Astuce : renseignez les adresses de chacun dans ⚙ Équipe pour qu'elles soient préremplies ici.");
+}
+function openRecap(){
+  $("#rTo").value=S.members.map(m=>m.email).filter(Boolean).join(", ");
+  $("#rSubj").value=`Récapitulatif des actions en cours — Team YHD — ${fmtDate(todayISO())}`;
+  $("#rSend").hidden = !(Store.firebase && Store.shared && MAIL_COLLECTION);
+  setRState(""); refreshRecap(); $("#rBack").classList.add("open");
+}
+["#rTodo","#rLateOnly"].forEach(s=>$(s).addEventListener("change",refreshRecap));
+$("#rTo").addEventListener("input",refreshRecap);
+$("#rCopy").addEventListener("click", async ()=>{
+  const d=recapData(), html=recapHTML(d), text=recapText(d);
+  try{
+    if(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
+      await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})]);
+    } else await navigator.clipboard.writeText(text);
+    setRState("✓ Récap copié : collez-le dans un nouveau mail (Ctrl+V)","ok");
+  }catch(e){
+    try{ const r=document.createRange(); r.selectNodeContents($("#rPrev")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      document.execCommand("copy"); sel.removeAllRanges(); setRState("✓ Récap copié : collez-le dans un nouveau mail (Ctrl+V)","ok"); }
+    catch(_){ setRState("Copie impossible ici : sélectionnez l'aperçu et copiez-le à la main.","err"); }
+  }
+});
+$("#rMailto").addEventListener("click", ()=>{
+  const to=recipients(); const bad=to.filter(x=>!EMAIL_RE.test(x)); if(bad.length){ setRState("Corrigez les adresses invalides.","err"); return; }
+  const subj=$("#rSubj").value.trim();
+  let body=recapText(recapData());
+  let url=`mailto:${to.join(",")}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+  if(url.length>1900){ // limite de longueur de certaines messageries (Outlook)
+    body="[Collez ici le récapitulatif : il a été copié dans le presse-papiers.]\n";
+    url=`mailto:${to.join(",")}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+    $("#rCopy").click();
+    setRState("Récap trop long pour un lien mail : il a été copié, collez-le dans le message.","ok");
+  }
+  const a=document.createElement("a"); a.href=url; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove();
+});
+$("#rForm").addEventListener("submit", async e=>{
+  e.preventDefault();
+  if(!(Store.firebase && Store.shared && MAIL_COLLECTION)) return;
+  const to=recipients(); const bad=to.filter(x=>!EMAIL_RE.test(x));
+  if(!to.length){ setRState("Ajoutez au moins un destinataire.","err"); $("#rTo").focus(); return; }
+  if(bad.length){ setRState("Corrigez les adresses invalides.","err"); return; }
+  const d=recapData(); const u=Store.currentUser&&Store.currentUser();
+  const ok=await confirmBox("Envoyer le récapitulatif", `Envoyer le récap (${d.total} action${d.total>1?"s":""}) à ${to.length} destinataire${to.length>1?"s":""} ?`);
+  if(!ok) return;
+  $("#rSend").disabled=true; setRState("Envoi…");
+  try{
+    const ref=await Store.db.collection(MAIL_COLLECTION).add({
+      to, message:{subject:$("#rSubj").value.trim(), html:recapHTML(d), text:recapText(d)},
+      ...(u&&u.email?{replyTo:u.email}:{}), envoyePar:(u&&u.email)||"", creeLe:Date.now()
+    });
+    setRState("Mail transmis, en attente d'envoi…","ok");
+    const stop=ref.onSnapshot(s=>{
+      const st=s.data()&&s.data().delivery&&s.data().delivery.state;
+      if(st==="SUCCESS"){ setRState("✓ Mail envoyé","ok"); toast("Récapitulatif envoyé à l'équipe"); stop(); }
+      else if(st==="ERROR"){ setRState("Échec de l'envoi : "+(s.data().delivery.error||"erreur"),"err"); stop(); }
+    },()=>{});
+    setTimeout(()=>{ try{stop();}catch(_){} },60000);
+  }catch(err){
+    setRState(err&&err.code==="permission-denied" ? "Envoi refusé : autorisez l'écriture dans la collection « "+MAIL_COLLECTION+" » dans les règles Firestore." : "Échec de l'envoi, réessayez.","err");
+  }finally{ $("#rSend").disabled=false; }
+});
 
 /* ---------- Excel export ---------- */
 const HEAD=["ID","Tâche","Projet / organisme","Responsable","Dépendance","Priorité","Statut","Date de début","Échéance","Avancement","Notes","Commentaire","Durée prévue (j)"];
