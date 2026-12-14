@@ -78,9 +78,31 @@ tr:last-child td{border-bottom:0}
 tbody tr{cursor:pointer}
 tbody tr:hover td{background:#fafbfc}
 td.id{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--muted);font-size:12px;white-space:nowrap}
-td.task{min-width:240px;font-weight:500}
+td.task{font-weight:500}
 td.task .notes{font-weight:400;color:var(--muted);font-size:12px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 td.nowrap{white-space:nowrap}
+td.task{min-width:200px}
+td.com{min-width:190px;max-width:300px;color:var(--muted);font-size:12px}
+td.com .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+td.com.open .clamp{display:block;-webkit-line-clamp:unset}
+td.com .more{border:0;background:none;padding:2px 0 0;color:var(--accent);font-size:12px;font-weight:600;cursor:pointer}
+td.com .more:hover{text-decoration:underline}
+.clip{display:inline-block;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.pj{border:1px dashed #d0d5dd;border-radius:8px;padding:10px;background:#fcfcfd}
+.pj.over{border-color:var(--accent);background:var(--accent-soft)}
+.pj-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.pj-item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.pj-ico{font-size:18px;line-height:1}
+.pj-main{flex:1;min-width:0}
+.pj-name{background:none;border:0;padding:0;color:var(--accent);font-weight:600;cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;text-decoration:none}
+.pj-name:hover{text-decoration:underline}
+.pj-meta{font-size:11.5px;color:var(--muted)}
+.pj-del{background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.pj-del:hover{background:var(--blocked-bg);color:var(--blocked)}
+.pj-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pj-link{display:grid;grid-template-columns:1.6fr 1fr auto auto;gap:6px;margin-top:8px}
+.pj-link input{border:1px solid #d0d5dd;border-radius:8px;padding:7px 9px;min-width:0}
+.pj-empty{font-size:12px;color:var(--muted);margin-bottom:8px}
 .pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
 .st-todo{background:var(--todo-bg);color:var(--todo)}
 .st-doing{background:var(--doing-bg);color:var(--doing)}
@@ -191,7 +213,7 @@ h4.section{margin:6px 0 10px;font-size:14px}
 
 <!-- Modal action -->
 <div class="backdrop" id="mBack">
-  <form class="modal" id="mForm" autocomplete="off">
+  <form class="modal" id="mForm" autocomplete="off" novalidate>
     <header><h3 id="mTitle">Nouvelle action</h3><button type="button" class="x" data-close>×</button></header>
     <div class="body">
       <div class="f full"><label for="fTache">Tâche *</label><input id="fTache" required maxlength="300"></div>
@@ -211,6 +233,23 @@ h4.section{margin:6px 0 10px;font-size:14px}
       <div class="f full"><div class="calc" id="durCalc"></div></div>
       <div class="f full"><label for="fNotes">Notes</label><textarea id="fNotes" maxlength="2000"></textarea></div>
       <div class="f full"><label for="fCom">Commentaire</label><textarea id="fCom" maxlength="2000"></textarea></div>
+      <div class="f full"><label>Pièces jointes</label>
+        <div class="pj" id="pjBox">
+          <div class="pj-list" id="pjList"></div>
+          <div class="pj-actions">
+            <button type="button" class="btn small" id="pjAdd">📎 Joindre un fichier</button>
+            <button type="button" class="btn small" id="pjLinkBtn">🔗 Ajouter un lien</button>
+            <span class="hint" id="pjState">ou glissez un fichier ici · 10 Mo maximum par fichier</span>
+          </div>
+          <div class="pj-link" id="pjLinkRow" hidden>
+            <input id="pjUrl" type="url" placeholder="https://… (SharePoint, OneDrive, site web…)">
+            <input id="pjLbl" placeholder="Nom affiché (facultatif)" maxlength="120">
+            <button type="button" class="btn small primary" id="pjLinkOk">Ajouter</button>
+            <button type="button" class="btn small" id="pjLinkNo">Annuler</button>
+          </div>
+          <input type="file" id="pjIn" multiple hidden>
+        </div>
+      </div>
     </div>
     <footer>
       <button type="button" class="btn danger" id="mDel">Supprimer</button>
@@ -305,6 +344,10 @@ const FIREBASE_CONFIG = {
    puis indiquez ci-dessous le nom de la collection qu'elle surveille (par défaut "mail").
    Laissez vide pour n'utiliser que « Copier » et « Ouvrir dans ma messagerie ». */
 const MAIL_COLLECTION = "";
+/* Pièces jointes : fichiers stockés dans Firestore (collection "fichiers"), découpés en morceaux. */
+const FILE_COLLECTION = "fichiers";
+const FILE_MAX = 10*1024*1024;      // 10 Mo par fichier
+const CHUNK = 900*1024;             // taille d'un morceau (limite Firestore : 1 Mo par document)
 /* ========================================================================== */
 const DEFAULT_MEMBERS = [
   {id:"yannick", nom:"Yannick", complet:"Y. HUYGUES DESPOINTES"},
@@ -325,6 +368,7 @@ const S = {
   mode: "liste",
   q: "", fStat: "", fPrio: "", fProj: "", fMem: "", onlyLate: false,
   sort: {key:"num", dir:1},
+  openCom: new Set(),
   canWrite: true
 };
 
@@ -483,6 +527,31 @@ const Store = {
     if(this.shared){ await this.db.collection("actions").doc(id).delete(); }
     else { S.actions=S.actions.filter(x=>x._id!==id); this.saveLocal(); render(); }
   },
+  async putChunk(fid,i,u8){
+    if(this.shared && window.firebase && firebase.firestore && firebase.firestore.Blob){
+      await this.db.collection(FILE_COLLECTION).doc(fid+"_"+i).set({d:firebase.firestore.Blob.fromUint8Array(u8)});
+    } else {
+      let b=""; for(let k=0;k<u8.length;k+=0x8000) b+=String.fromCharCode.apply(null,u8.subarray(k,k+0x8000));
+      try{ localStorage.setItem("yhd-file-"+fid+"_"+i, btoa(b)); }catch(e){ throw {code:"quota_exceeded"}; }
+    }
+  },
+  async getChunk(fid,i){
+    if(this.shared && window.firebase && firebase.firestore && firebase.firestore.Blob){
+      const s=await this.db.collection(FILE_COLLECTION).doc(fid+"_"+i).get();
+      if(!s.exists) throw {code:"not-found"};
+      return s.data().d.toUint8Array();
+    }
+    const b=localStorage.getItem("yhd-file-"+fid+"_"+i); if(b==null) throw {code:"not-found"};
+    const bin=atob(b); const u=new Uint8Array(bin.length); for(let k=0;k<bin.length;k++) u[k]=bin.charCodeAt(k); return u;
+  },
+  async delFile(fid,n){
+    for(let i=0;i<n;i++){
+      try{
+        if(this.shared && window.firebase && firebase.firestore) await this.db.collection(FILE_COLLECTION).doc(fid+"_"+i).delete();
+        else localStorage.removeItem("yhd-file-"+fid+"_"+i);
+      }catch(e){}
+    }
+  },
   async saveMembers(list){
     if(this.shared){ await this.db.doc("config/equipe").set({membres:list}); }
     else { S.members=list; this.saveLocal(); render(); }
@@ -541,7 +610,7 @@ function filtered(list){
     if(S.fProj && (a.projet||"")!==S.fProj) return false;
     if(S.fMem && a.membre!==S.fMem) return false;
     if(S.onlyLate && !isLate(a)) return false;
-    if(q){ const hay=[code(a.num),a.tache,a.projet,a.responsable,a.dependance,a.notes,a.commentaire,memberName(a.membre)].join(" ").toLowerCase(); if(!hay.includes(q)) return false; }
+    if(q){ const hay=[code(a.num),a.tache,a.projet,a.responsable,a.dependance,a.notes,a.commentaire,memberName(a.membre),(a.pieces||[]).map(p=>p.nom).join(" ")].join(" ").toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
 }
@@ -582,6 +651,13 @@ function toolbarHTML(list, arch){
     <button class="btn primary" id="addBtn" ${S.canWrite?"":"disabled"}>+ Nouvelle action</button>
   </div>`;
 }
+function clipTag(a){ const n=(a.pieces||[]).length; return n?`<span class="clip" title="${n} pièce${n>1?"s":""} jointe${n>1?"s":""}">📎 ${n}</span>`:""; }
+function comCell(a){
+  const c=String(a.commentaire||""); if(!c) return `<td class="com"></td>`;
+  const long = c.length>90 || c.split("\n").length>2;
+  const open = long && S.openCom.has(a._id);
+  return `<td class="com ${open?"open":""}"><div class="clamp">${esc(c)}</div>${long?`<button type="button" class="more" data-more="${esc(a._id)}">${open?"Réduire ▴":"Voir plus ▾"}</button>`:""}</td>`;
+}
 function th(key,lbl){ const on=S.sort.key===key; return `<th data-sort="${key}">${lbl} <span class="arr">${on?(S.sort.dir>0?"▲":"▼"):""}</span></th>`; }
 function tableHTML(list, showMember, arch){
   if(!list.length) return emptyHTML();
@@ -594,7 +670,7 @@ function tableHTML(list, showMember, arch){
     return `<tr data-id="${esc(a._id)}">
       <td class="id">${code(a.num)}</td>
       ${showMember?`<td class="nowrap">${esc(memberName(a.membre))}</td>`:""}
-      <td class="task">${esc(a.tache)}${a.notes?`<div class="notes">${esc(a.notes)}</div>`:""}</td>
+      <td class="task">${esc(a.tache)}${clipTag(a)}${a.notes?`<div class="notes">${esc(a.notes)}</div>`:""}</td>
       <td>${esc(a.projet)}</td><td>${esc(a.responsable)}</td><td class="nowrap">${esc(a.dependance)}</td>
       <td>${a.priorite?`<span class="pr pr-${esc(a.priorite)}">${esc(a.priorite)}</span>`:""}</td>
       <td class="nowrap">${arch?fmtDate(doneDate(a)):`<span class="pill ${ST_CLS[st]}">${st}</span>`}</td>
@@ -602,7 +678,7 @@ function tableHTML(list, showMember, arch){
       <td class="nowrap ${late?"late":""}">${fmtDate(a.echeance)}${late?`<span class="late-tag">retard</span>`:""}</td>
       <td><div class="prog"><div class="bar"><i class="${v>=100?"full":""}" style="width:${v}%"></i></div><span>${v}%</span></div></td>
       <td class="nowrap" style="text-align:center">${d}</td>
-      <td style="max-width:220px;color:var(--muted);font-size:12px">${esc(a.commentaire)}</td>
+      ${comCell(a)}
     </tr>`;}).join("")}
   </tbody></table></div>`;
 }
@@ -614,7 +690,7 @@ function kanbanHTML(list, showMember){
       ${items.map(a=>{ const late=isLate(a), v=Math.max(0,Math.min(100,Number(a.avancement)||0));
         return `<div class="card" draggable="${S.canWrite}" data-id="${esc(a._id)}">
           <div class="row"><span style="font-family:ui-monospace,monospace">${code(a.num)}</span>${showMember?`<span class="who">${esc(memberName(a.membre))}</span>`:(a.priorite?`<span class="pr pr-${esc(a.priorite)}">${esc(a.priorite)}</span>`:"")}</div>
-          <div class="t">${esc(a.tache)}</div>
+          <div class="t">${esc(a.tache)}${clipTag(a)}</div>
           ${a.projet?`<div class="row" style="margin-bottom:6px">${esc(a.projet)}</div>`:""}
           <div class="prog" style="margin-bottom:6px"><div class="bar"><i class="${v>=100?"full":""}" style="width:${v}%"></i></div><span>${v}%</span></div>
           <div class="row"><span class="${late?"late":""}">${a.echeance?"⏱ "+fmtDate(a.echeance):""}${late?" · retard":""}</span>${showMember&&a.priorite?`<span class="pr pr-${esc(a.priorite)}">${esc(a.priorite)}</span>`:""}</div>
@@ -681,6 +757,9 @@ function goTab(tab){
   else if(wasArch || S.sort.key==="termineeLe") S.sort={key:"num",dir:1};
 }
 document.addEventListener("click", e=>{
+  const mb=e.target.closest("[data-more]");
+  if(mb){ const id=mb.dataset.more; S.openCom.has(id)?S.openCom.delete(id):S.openCom.add(id);
+    const td=mb.closest("td"); const open=S.openCom.has(id); td.classList.toggle("open",open); mb.textContent=open?"Réduire ▴":"Voir plus ▾"; return; }
   const t=e.target.closest("[data-tab],[data-goto],[data-kpi],[data-sort],[data-mode],#addBtn,#clearF,tbody tr,.card,#exportBtn,#importBtn,#teamBtn,#mailBtn,[data-close]");
   if(!t) return;
   if(t.dataset.close!==undefined){ closeModal(t.closest(".backdrop")); return; }
@@ -757,6 +836,7 @@ function openAction(a){
   clearTimeout(autoT); autoT=null; setState("");
   [...$("#mForm").elements].forEach(el=>{ if(el.tagName!=="BUTTON") el.disabled=!S.canWrite; });
   fillDatalists(membre); updCalc();
+  $("#pjLinkRow").hidden=true; pjState(""); renderPieces();
   $("#mBack").classList.add("open"); setTimeout(()=>$("#fTache").focus(),30);
 }
 function formObj(){
@@ -817,8 +897,102 @@ $("#mDel").addEventListener("click", async ()=>{
   const ok=await confirmBox("Supprimer l'action", `Supprimer définitivement ${code(editing.num)} « ${editing.tache} » ?`);
   if(!ok) return;
   await saving;
-  if(await safe(()=>Store.del(editing._id),"Action supprimée")){ S.actions=S.actions.filter(x=>x._id!==editing._id); editing=null; $("#mBack").classList.remove("open"); render(); }
+  const gone=editing;
+  if(await safe(()=>Store.del(editing._id),"Action supprimée")){
+    delPieces(gone); S.actions=S.actions.filter(x=>x._id!==editing._id); editing=null; $("#mBack").classList.remove("open"); render(); }
 });
+
+/* ---------- pièces jointes ---------- */
+const PJ_ICO = n=>{ const x=(String(n).split(".").pop()||"").toLowerCase();
+  return x==="pdf"?"📕":/^(docx?|odt|rtf)$/.test(x)?"📘":/^(xlsx?|ods|csv)$/.test(x)?"📗":/^(pptx?|odp)$/.test(x)?"📙":/^(png|jpe?g|gif|webp|svg|heic)$/.test(x)?"🖼":/^(zip|7z|rar)$/.test(x)?"🗜":/^(msg|eml)$/.test(x)?"✉":"📄"; };
+const fmtSize = b=> b<1024? b+" o" : b<1048576? Math.round(b/1024)+" Ko" : (b/1048576).toFixed(1).replace(".",",")+" Mo";
+function pjState(t,cls){ const el=$("#pjState"); el.textContent=t||"ou glissez un fichier ici · 10 Mo maximum par fichier"; el.className="hint"+(cls==="err"?" late":""); }
+function delPieces(a){ for(const p of (a&&a.pieces)||[]) if(p.type!=="lien" && p.n) Store.delFile(p.id,p.n); }
+function whoAmI(){ const u=Store.currentUser&&Store.currentUser(); return (u&&u.email)||""; }
+function renderPieces(){
+  const list=(editing&&editing.pieces)||[];
+  $("#pjList").innerHTML = list.length ? list.map(p=>{
+    const meta=[p.type==="lien"?"Lien":fmtSize(p.taille||0), p.date?fmtDate(p.date):"", p.par?esc(p.par.split("@")[0]):""].filter(Boolean).join(" · ");
+    const name = p.type==="lien"
+      ? `<a class="pj-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.url)}">${esc(p.nom)}</a>`
+      : `<button type="button" class="pj-name" data-pjget="${esc(p.id)}" title="Télécharger ${esc(p.nom)}">${esc(p.nom)}</button>`;
+    return `<div class="pj-item"><span class="pj-ico">${p.type==="lien"?"🔗":PJ_ICO(p.nom)}</span><div class="pj-main">${name}<div class="pj-meta">${meta}</div></div>${S.canWrite?`<button type="button" class="pj-del" data-pjdel="${esc(p.id)}" title="Retirer">✕</button>`:""}</div>`;
+  }).join("") : `<div class="pj-empty">Aucune pièce jointe.</div>`;
+  $("#pjAdd").disabled=$("#pjLinkBtn").disabled=!S.canWrite;
+}
+/* met à jour la liste des pièces de l'action ouverte, à la suite des autres enregistrements */
+function updatePieces(fn){
+  saving = saving.then(async ()=>{
+    if(!editing) return false;
+    const base=Object.assign({},editing); base.pieces=fn((editing.pieces||[]).slice()); base.maj=Date.now();
+    const ok=await safe(()=>Store.put(base));
+    if(ok){ editing=base; const i=S.actions.findIndex(x=>x._id===base._id); if(i>=0) S.actions[i]=Object.assign({},base); renderPieces(); render(); }
+    return ok;
+  });
+  return saving;
+}
+async function ensureSaved(){
+  flushAction(); await saving;
+  if(editing) return true;
+  if(!$("#fTache").value.trim()){ pjState("Saisissez d'abord la tâche, puis ajoutez la pièce jointe.","err"); $("#fTache").focus(); return false; }
+  await saveAction(); return !!editing;
+}
+async function addFiles(files){
+  if(!S.canWrite || !files.length) return;
+  if(!await ensureSaved()) return;
+  for(const f of files){
+    if(f.size>FILE_MAX){ pjState(`« ${f.name} » dépasse 10 Mo : ajoutez plutôt un lien vers le fichier (SharePoint, OneDrive…).`,"err"); continue; }
+    const fid="f"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    const u8=new Uint8Array(await f.arrayBuffer()); const n=Math.max(1,Math.ceil(u8.length/CHUNK));
+    try{
+      for(let i=0;i<n;i++){ pjState(`Envoi de « ${f.name} »… ${Math.round(i/n*100)} %`); await Store.putChunk(fid,i,u8.subarray(i*CHUNK,(i+1)*CHUNK)); }
+    }catch(e){
+      Store.delFile(fid,n);
+      pjState(e&&e.code==="permission-denied" ? "Envoi refusé : ajoutez la collection « fichiers » dans les règles Firestore."
+        : e&&e.code==="quota_exceeded" ? "Espace insuffisant pour ce fichier." : `Échec de l'envoi de « ${f.name} ».`,"err");
+      continue;
+    }
+    const ok=await updatePieces(l=>(l.push({id:fid,type:"fichier",nom:f.name,taille:f.size,mime:f.type||"",n,date:todayISO(),par:whoAmI()}),l));
+    if(ok) pjState(`✓ « ${f.name} » ajouté`); else Store.delFile(fid,n);
+  }
+}
+async function getPiece(id){
+  const p=((editing&&editing.pieces)||[]).find(x=>x.id===id); if(!p) return;
+  try{
+    const parts=[]; for(let i=0;i<p.n;i++){ pjState(`Téléchargement de « ${p.nom} »… ${Math.round(i/p.n*100)} %`); parts.push(await Store.getChunk(p.id,i)); }
+    const url=URL.createObjectURL(new Blob(parts,{type:p.mime||"application/octet-stream"}));
+    const a=document.createElement("a"); a.href=url; a.download=p.nom; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000); pjState("");
+  }catch(e){ pjState(e&&e.code==="permission-denied"?"Accès refusé : ajoutez la collection « fichiers » dans les règles Firestore.":`Impossible de récupérer « ${p.nom} ».`,"err"); }
+}
+$("#pjAdd").addEventListener("click",()=>$("#pjIn").click());
+$("#pjIn").addEventListener("change",e=>{ const f=[...e.target.files]; e.target.value=""; addFiles(f); });
+$("#pjLinkBtn").addEventListener("click",()=>{ $("#pjLinkRow").hidden=false; $("#pjUrl").value=""; $("#pjLbl").value=""; $("#pjUrl").focus(); });
+$("#pjLinkNo").addEventListener("click",()=>{ $("#pjLinkRow").hidden=true; });
+async function addLink(){
+  let url=$("#pjUrl").value.trim(); if(!url){ $("#pjUrl").focus(); return; }
+  if(!/^https?:\/\//i.test(url)) url="https://"+url;
+  try{ new URL(url); }catch(e){ pjState("Adresse du lien invalide.","err"); return; }
+  if(!await ensureSaved()) return;
+  let nom=$("#pjLbl").value.trim(); if(!nom){ try{ const u=new URL(url); nom=decodeURIComponent(u.pathname.split("/").filter(Boolean).pop()||u.hostname); }catch(e){ nom=url; } }
+  const ok=await updatePieces(l=>(l.push({id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),type:"lien",nom,url,date:todayISO(),par:whoAmI()}),l));
+  if(ok){ $("#pjLinkRow").hidden=true; $("#pjUrl").value=""; $("#pjLbl").value=""; pjState(`✓ Lien « ${nom} » ajouté`); }
+}
+$("#pjLinkOk").addEventListener("click",addLink);
+["#pjUrl","#pjLbl"].forEach(s=>$(s).addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addLink(); } }));
+$("#pjList").addEventListener("click", async e=>{
+  const g=e.target.closest("[data-pjget]"); if(g){ getPiece(g.dataset.pjget); return; }
+  const d=e.target.closest("[data-pjdel]"); if(!d) return;
+  const p=((editing&&editing.pieces)||[]).find(x=>x.id===d.dataset.pjdel); if(!p) return;
+  if(!await confirmBox("Retirer la pièce jointe", `Retirer « ${p.nom} » de cette action ?`)) return;
+  if(await updatePieces(l=>l.filter(x=>x.id!==p.id))){ if(p.type!=="lien") Store.delFile(p.id,p.n); pjState(`« ${p.nom} » retiré`); }
+});
+const pjBox=$("#pjBox");
+pjBox.addEventListener("dragover",e=>{ if(!S.canWrite||!e.dataTransfer||![...e.dataTransfer.types].includes("Files")) return; e.preventDefault(); pjBox.classList.add("over"); });
+pjBox.addEventListener("dragleave",()=>pjBox.classList.remove("over"));
+pjBox.addEventListener("drop",e=>{ if(!e.dataTransfer||!e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); pjBox.classList.remove("over"); addFiles([...e.dataTransfer.files]); });
+/* le formulaire ne doit pas déclencher l'enregistrement automatique pour les champs des pièces jointes */
+["#pjUrl","#pjLbl","#pjIn"].forEach(s=>{ ["input","change"].forEach(ev=>$(s).addEventListener(ev,e=>e.stopPropagation())); });
 
 /* ---------- team modal ---------- */
 function teamRow(m){ return `<div class="mrow" data-mid="${esc(m.id||"")}"><input placeholder="Prénom (onglet)" value="${esc(m.nom||"")}" maxlength="40"><input placeholder="Nom complet (en-tête)" value="${esc(m.complet||"")}" maxlength="80"><input type="email" placeholder="E-mail (récap)" value="${esc(m.email||"")}" maxlength="120"><button type="button" class="btn small danger" data-rm title="Retirer ce membre">Retirer</button></div>`; }
@@ -872,7 +1046,7 @@ $("#tRows").addEventListener("click", async e=>{
     let n = choice!=="__del" ? nextNum(choice) : 0;
     for(const a of acts){
       const done = choice==="__del"
-        ? await safe(()=>Store.del(a._id))
+        ? (await safe(()=>Store.del(a._id))) && (delPieces(a), true)
         : await safe(()=>Store.put(Object.assign({},a,{membre:choice,num:n++,maj:Date.now()})));
       if(!done){ setTState("Non enregistré","err"); return; }
     }
@@ -1022,7 +1196,7 @@ $("#rForm").addEventListener("submit", async e=>{
 });
 
 /* ---------- Excel export ---------- */
-const HEAD=["ID","Tâche","Projet / organisme","Responsable","Dépendance","Priorité","Statut","Date de début","Échéance","Avancement","Notes","Commentaire","Durée prévue (j)"];
+const HEAD=["ID","Tâche","Projet / organisme","Responsable","Dépendance","Priorité","Statut","Date de début","Échéance","Avancement","Notes","Commentaire","Durée prévue (j)","Pièces jointes"];
 function xlSerial(iso){ if(!iso) return ""; const [y,m,d]=iso.split("-").map(Number); return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5; }
 function sheetNameFor(m,used){ let n=(m.nom||m.id).replace(/[\\\/\?\*\[\]:]/g,"").slice(0,31)||"Liste"; let k=n,i=2; while(used.has(k)) k=n.slice(0,28)+" "+(i++); used.add(k); return k; }
 async function exportXlsx(){
@@ -1033,10 +1207,10 @@ async function exportXlsx(){
     const aoa=[[`Suivi des actions — ${m.complet}`],[`Liste consolidée au ${fmtDate(todayISO())} — complétez les échéances selon vos priorités.`],[],HEAD];
     for(const a of rows){
       aoa.push([code(a.num),a.tache||"",a.projet||"",a.responsable||"",a.dependance||"",a.priorite||"",statut(a),
-        xlSerial(a.debut), xlSerial(a.echeance), (Number(a.avancement)||0)/100, a.notes||"", a.commentaire||"", duree(a)]);
+        xlSerial(a.debut), xlSerial(a.echeance), (Number(a.avancement)||0)/100, a.notes||"", a.commentaire||"", duree(a), (a.pieces||[]).map(p=>p.type==="lien"?`${p.nom} (${p.url})`:p.nom).join(" ; ")]);
     }
     const ws=XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"]=[8,40,24,18,12,10,11,12,12,11,30,30,14].map(w=>({wch:w}));
+    ws["!cols"]=[8,40,24,18,12,10,11,12,12,11,30,30,14,40].map(w=>({wch:w}));
     for(let r=4;r<aoa.length;r++){
       ["H","I"].forEach(c=>{ const cell=ws[c+(r+1)]; if(cell&&cell.v!=="") cell.z="dd/mm/yyyy"; });
       const p=ws["J"+(r+1)]; if(p) p.z="0%";
